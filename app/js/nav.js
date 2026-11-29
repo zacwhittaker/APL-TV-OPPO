@@ -293,10 +293,38 @@
     // Mouse (PC preview): click = focus + OK on a Nav's tile
     global.addEventListener("click", function (e) {
         var s = top();
-        if (!s || !s.tiles) return;
+        if (!s) return;
+        if (!s.tiles) {
+            if (TV.shell && s === TV.shell.screen && TV.shell.current() === "settings") TV.views.settings.touch(e.target);
+            else if (TV.osd && TV.osd.isOpen() && e.target.closest && e.target.closest("#osd") && !e.target.closest(".osd__list")) okShort(s);
+            return;
+        }
         for (var el = e.target; el && el !== document; el = el.parentNode) {
             var i = s.tiles.indexOf(el);
             if (i !== -1) { s.focus(i); s.ok(); return; }
         }
     }, false);
+    // Swipe translates into the existing virtualized navigation, avoiding huge DOM lists.
+    var start = null, suppress = 0;
+    global.addEventListener("touchstart", function (e) {
+        if (e.touches.length !== 1) { start = null; return; }
+        var t = e.touches[0]; start = { x:t.clientX, y:t.clientY, target:e.target };
+    }, {passive:true});
+    global.addEventListener("touchend", function (e) {
+        if (!start || !e.changedTouches.length) return;
+        var a = start; start = null;
+        var t = e.changedTouches[0], dx=t.clientX-a.x, dy=t.clientY-a.y;
+        if (Math.max(Math.abs(dx),Math.abs(dy)) < 35) return;
+        if (a.target.closest && a.target.closest(".menu__list,input,textarea")) return;
+        var s = top(); if (!s || !s.key) return;
+        if (TV.shell && s === TV.shell.screen && TV.shell.focusOn() === "tabs") TV.shell.toView();
+        var horizontal = Math.abs(dx)>Math.abs(dy);
+        var code = horizontal ? (dx<0?KEY.RIGHT:KEY.LEFT) : (dy<0?KEY.DOWN:KEY.UP);
+        var n = Math.min(6,Math.max(1,Math.round(Math.max(Math.abs(dx),Math.abs(dy))/140)));
+        TV.keyAt=Date.now();
+        for(var i=0;i<n && top()===s;i++) s.key(code,e);
+        suppress=Date.now()+400;
+        if(e.cancelable)e.preventDefault();
+    }, {passive:false});
+    global.addEventListener("click",function(e){if(Date.now()<suppress){e.stopImmediatePropagation();e.preventDefault();}},true);
 })(window);
