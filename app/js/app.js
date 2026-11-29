@@ -43,6 +43,7 @@
         tabEls = TABS.map(function (t) {
             var e = el("div", "tab", t.icon ? TV.icon(t.icon, 30) : esc(t.label));
             nav.appendChild(e);
+            e.addEventListener("click", function () { if (TV.topNav() === screen) { clearTimeout(switchTimer); go(t.id, true); } });
             return e;
         });
     }
