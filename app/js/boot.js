@@ -18,11 +18,11 @@
     "use strict";
 
     var LOADER = 1;
-    var REPO = "Knikt/APL-TV";
+    var REPO = "zacwhittaker/APL-TV-OPPO";
     var BRANCH = "main";
     var BUILD = global.TV_BUILD || { version: "0", scripts: [], styles: [] };
     var RAW = "https://raw.githubusercontent.com/" + REPO + "/" + BRANCH + "/app/";
-    var KEY = "apltv.bundle";
+    var KEY = "apltv.oppo.bundle";
 
     function cmp(a, b) {
         a = String(a || "0").split("."); b = String(b || "0").split(".");
