@@ -246,9 +246,10 @@ final class Player {
     private void placeView() {
         if (view == null || web == null) return;
         float k = web.getWidth() > 0 ? web.getWidth() / 1920f : act.getResources().getDisplayMetrics().widthPixels / 1920f;
-        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(Math.round((float) lastRect[2] * k), Math.round((float) lastRect[3] * k));
+        float ky = web.getHeight() > 0 ? web.getHeight() * web.getScaleY() / 1080f : k;
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(Math.round((float) lastRect[2] * k), Math.round((float) lastRect[3] * ky));
         p.leftMargin = Math.round((float) lastRect[0] * k);
-        p.topMargin = Math.round((float) lastRect[1] * k);
+        p.topMargin = Math.round((float) lastRect[1] * ky);
         view.setLayoutParams(p);
     }
     void method(String m) {
