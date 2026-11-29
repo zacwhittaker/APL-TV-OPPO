@@ -37,7 +37,7 @@
         root.appendChild(nextBox);
         hint = el("div", "lv__hint", esc(T("OK: full screen · Hold OK: favorites, multiview")));
         root.appendChild(hint);
-        cards = new TV.HList({ clip: cardsBox, inner: inner, step: 336, viewW: 1728, render: renderCard, onFocus: onCardFocus,
+        cards = new TV.HList({ clip: cardsBox, inner: inner, step: 336, viewW: 1728, render: function (ch, i) { var node = renderCard(ch); node.addEventListener("click", function () { if (TV.topNav() !== TV.shell.screen) return; TV.shell.toView(); zone = "cards"; cards.setActive(true); paintChips(); cards.focus(i); view.ok(); }); return node; }, onFocus: onCardFocus,
             onWindow: function (a, b) { for (var i = a; i < b; i++) { var c = cards.items[i]; if (c) TV.prefetchLogo(c.logo); } } });
         built = true;
     }
@@ -88,6 +88,11 @@
             var icon = c.id === "fav" ? TV.icon("star", 22) + "&nbsp;&nbsp;" : c.id === "pick" ? TV.icon("list", 22) + "&nbsp;&nbsp;" : c.mine ? TV.icon("tv", 22) + "&nbsp;&nbsp;" : "";
             var e = el("div", "chip", icon + (c.tag ? "<span class='lrow__flag'>" + esc(c.tag) + "</span>" : "") + esc(c.name) + (c.count ? "<span class='chip__n'>" + c.count + "</span>" : ""));
             chipStrip.appendChild(e);
+            e.addEventListener("click", function () {
+                if (TV.topNav() !== TV.shell.screen) return;
+                TV.shell.toView(); zone = "chips"; catIndex = cats.indexOf(c);
+                cards.setActive(false); paintChips(); view.ok();
+            });
             return e;
         });
     }
