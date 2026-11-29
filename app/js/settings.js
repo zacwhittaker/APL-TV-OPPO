@@ -1021,6 +1021,14 @@
             nav.key(code);
             return true;
         },
+        touch: function (target) {
+            if (!nav) return false;
+            for (var e = target; e && e !== root; e = e.parentNode) {
+                var i = nav.tiles.indexOf(e);
+                if (i >= 0) { TV.shell.toView(); nav.focus(i); nav.ok(); return true; }
+            }
+            return false;
+        },
         ok: function () { if (nav) nav.ok(); },
         backHandled: function () { if (pages.length > 1) { pop(); return true; } return false; },
         openPage: function (name) {
