@@ -87,23 +87,18 @@ public class MainActivity extends Activity {
         // black bars instead of a page cut on one side.
         final FrameLayout stage = new FrameLayout(this);
         root.addView(stage, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER));
-        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            int w = r - l, h = b - t;
-            if (w <= 0 || h <= 0) return;
-            int sw = Math.min(w, Math.round(h * 16f / 9f)), sh = Math.min(h, Math.round(sw * 9f / 16f));
-            FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) stage.getLayoutParams();
-            if (p.width == sw && p.height == sh) return;
-            p.width = sw; p.height = sh; p.gravity = Gravity.CENTER;
-            stage.post(() -> stage.setLayoutParams(p));
-        });
+
 
         this.stage = stage;
         player = new Player(this, stage);
         web = makePage();
         stage.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        stage.post(this::fitTabletPage);
         setContentView(root);
 
         player.attach(web);
+        stage.addOnLayoutChangeListener((v, l, t, rr, bb, ol, ot, or, ob) -> fitTabletPage());
+        stage.post(this::fitTabletPage);
 
         helper = new Helper(this);
         helper.start();
@@ -111,6 +106,16 @@ public class MainActivity extends Activity {
 
         web.loadUrl(PAGE);
         web.requestFocus();
+    }
+
+    // Keep the original design coordinates, but map the canvas onto the full tablet.
+    private void fitTabletPage() {
+        if (web == null || stage == null || stage.getWidth() == 0 || stage.getHeight() == 0) return;
+        int w = stage.getWidth(), h = stage.getHeight(), designH = Math.round(w * 9f / 16f);
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(w, designH);
+        web.setPivotX(0); web.setPivotY(0);
+        web.setScaleY(h / (float) designH);
+        web.setLayoutParams(p);
     }
 
     private static final String PAGE = "file:///android_asset/app/index.html";
