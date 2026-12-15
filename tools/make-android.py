@@ -60,6 +60,16 @@ for base, dirs, files in os.walk(A):
         shutil.copy2(src, dst)
 html = open(os.path.join(A, "index.html"), encoding="utf-8").read()
 html = re.sub(r'\s*<!-- Samsung API[^>]*-->\s*<script src="\$WEBAPIS/webapis/webapis\.js"></script>', "", html)
+# Android uses a fixed design width and the window's natural height. Keep TV builds unchanged.
+html = html.replace("width=1920, height=1080,", "width=1920,")
+html = html.replace("</head>", """    <style>
+        html, body, #av, .saver, .ytp__f { height: 100vh; }
+        .detail__main { min-height: calc(100vh - 210px); }
+        .sheet__listwrap { height: calc(100vh - 210px); }
+        .live__cats, .live__chans { height: calc(100vh - 160px); }
+        .live__info { height: calc(100vh - 580px); }
+    </style>
+</head>""")
 if "$WEBAPIS" in html:
     sys.exit("index.html: Samsung's script line was not found, update tools/make-android.py")
 open(os.path.join(app_dir, "index.html"), "w", encoding="utf-8", newline="\n").write(html)

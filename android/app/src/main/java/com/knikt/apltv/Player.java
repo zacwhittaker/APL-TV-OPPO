@@ -102,6 +102,9 @@ final class Player {
 
     void attach(WebView web) {
         this.web = web;
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l != or - ol || b - t != ob - ot) placeView();
+        });
         view = new PlayerView(act);
         view.setUseController(false);
         view.setShutterBackgroundColor(Color.BLACK);
@@ -196,7 +199,7 @@ final class Player {
         ui.post(() -> { WebView w = web; if (w != null) w.evaluateJavascript(js, null); });
     }
     /* A new page after Android stopped the old one (MainActivity.pageGone); null while there is none */
-    void page(WebView w) { web = w; }
+    void page(WebView w) { web = w; ui.post(this::placeView); }
 
     /* ---------- AVPlay's calls ---------- */
     void open(String u) {
@@ -245,15 +248,22 @@ final class Player {
     }
     private void placeView() {
         if (view == null || web == null) return;
-        float k = web.getWidth() > 0 ? web.getWidth() / 1920f : act.getResources().getDisplayMetrics().widthPixels / 1920f;
-        float ky = web.getHeight() > 0 ? web.getHeight() * web.getScaleY() / 1080f : k;
-        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(Math.round((float) lastRect[2] * k), Math.round((float) lastRect[3] * ky));
+        // FULL is a protocol sentinel. Inline previews use the same uniform scale as CSS.
+        if (lastRect[0] == 0 && lastRect[1] == 0 && lastRect[2] == 1920 && lastRect[3] == 1080) {
+            view.setLayoutParams(new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            return;
+        }
+        if (web.getWidth() == 0) return;
+        float k = web.getWidth() / 1920f;
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(
+                Math.round((float) lastRect[2] * k), Math.round((float) lastRect[3] * k));
         p.leftMargin = Math.round((float) lastRect[0] * k);
-        p.topMargin = Math.round((float) lastRect[1] * ky);
+        p.topMargin = Math.round((float) lastRect[1] * k);
         view.setLayoutParams(p);
     }
     void method(String m) {
-        ui.post(() -> view.setResizeMode(m != null && m.contains("FULL_SCREEN") ? AspectRatioFrameLayout.RESIZE_MODE_FILL : AspectRatioFrameLayout.RESIZE_MODE_FIT));
+        ui.post(() -> view.setResizeMode(m != null && m.contains("FULL_SCREEN") ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM : AspectRatioFrameLayout.RESIZE_MODE_FIT));
     }
     private DefaultHttpDataSource.Factory http;
     void property(String key, String value) {

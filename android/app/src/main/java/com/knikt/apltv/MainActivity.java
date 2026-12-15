@@ -82,9 +82,7 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
-        // The page and the video are 16:9 (1920 x 1080): they go on a stage of that shape, as large as the
-        // screen allows and centred. A screen of another shape (a phone, a tablet, MEmu's window) gets
-        // black bars instead of a page cut on one side.
+        // The WebView and native video share the full window, including on taller tablets.
         final FrameLayout stage = new FrameLayout(this);
         root.addView(stage, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER));
 
@@ -93,12 +91,9 @@ public class MainActivity extends Activity {
         player = new Player(this, stage);
         web = makePage();
         stage.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        stage.post(this::fitTabletPage);
         setContentView(root);
 
         player.attach(web);
-        stage.addOnLayoutChangeListener((v, l, t, rr, bb, ol, ot, or, ob) -> fitTabletPage());
-        stage.post(this::fitTabletPage);
 
         helper = new Helper(this);
         helper.start();
@@ -106,16 +101,6 @@ public class MainActivity extends Activity {
 
         web.loadUrl(PAGE);
         web.requestFocus();
-    }
-
-    // Keep the original design coordinates, but map the canvas onto the full tablet.
-    private void fitTabletPage() {
-        if (web == null || stage == null || stage.getWidth() == 0 || stage.getHeight() == 0) return;
-        int w = stage.getWidth(), h = stage.getHeight(), designH = Math.round(w * 9f / 16f);
-        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(w, designH);
-        web.setPivotX(0); web.setPivotY(0);
-        web.setScaleY(h / (float) designH);
-        web.setLayoutParams(p);
     }
 
     private static final String PAGE = "file:///android_asset/app/index.html";
@@ -150,7 +135,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccessFromFileURLs(true);
         s.setAllowUniversalAccessFromFileURLs(true);
         s.setMediaPlaybackRequiresUserGesture(false);
-        s.setUseWideViewPort(true);          // the page is 1920 x 1080 (its viewport): scaled to the screen
+        s.setUseWideViewPort(true);          // scale the 1920 CSS pixel width uniformly
         s.setLoadWithOverviewMode(true);
         s.setSupportZoom(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
