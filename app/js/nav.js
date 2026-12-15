@@ -167,6 +167,22 @@
     function top() { return stack[stack.length - 1] || null; }
     TV.pushNav = function (s) { var i = stack.indexOf(s); if (i !== -1) stack.splice(i, 1); stack.push(s); };
     TV.popNav = function (s) { var i = stack.indexOf(s); if (i !== -1) stack.splice(i, 1); };
+    // Android builds keep the stack in Rust. Retain only live screen objects here.
+    var shellCore = global.aplInput, handles = {}, nextId = 1;
+    if (shellCore && shellCore.top_screen) {
+        top = function () { return handles[shellCore.top_screen()] || null; };
+        TV.pushNav = function (s) {
+            var id = s._aplHandle;
+            if (!id || handles[id] !== s) { id = nextId++; s._aplHandle = id; }
+            handles[id] = s;
+            shellCore.push_screen(id);
+        };
+        TV.popNav = function (s) {
+            if (!s || handles[s._aplHandle] !== s) return;
+            shellCore.pop_screen(s._aplHandle);
+            delete handles[s._aplHandle];
+        };
+    }
     TV.topNav = top;
     TV.addHotkey = function (fn) { hotkeys.push(fn); };
     TV.onAnyKey = null;

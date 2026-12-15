@@ -1,5 +1,7 @@
 //! Input and focus rules for the tablet. DOM coordinates are in CSS pixels.
 //! Build as a dependency-free WebAssembly module, or run rustc --test lib.rs.
+mod shell;
+
 #[no_mangle]
 pub extern "C" fn gesture(dx: f64, dy: f64, held_ms: f64) -> i32 {
     let distance = dx.abs().max(dy.abs());

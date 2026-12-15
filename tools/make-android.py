@@ -78,6 +78,7 @@ with tempfile.TemporaryDirectory() as tmp:
         if(core.gesture(2,1,50)!==0 || core.grid_move(1,10,4,40)!==5 ||
             core.seek_position(60,10,100,122)!==60 || core.focus_cost(39,0,0,10,-5,20,5,3)!==15) process.exit(1);
     """, wasm], check=True)
+    subprocess.run(["node", os.path.join(ROOT, "tools", "test-tablet.cjs"), wasm], check=True)
     with open(wasm, "rb") as data:
         encoded = base64.b64encode(data.read()).decode("ascii")
     html = html.replace("</head>", """<script>

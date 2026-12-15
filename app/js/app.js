@@ -23,6 +23,7 @@
         { id: "search", icon: "search", label: T("Search") },
         { id: "settings", icon: "gear", label: T("Settings") }
     ];
+    var controller = global.aplInput && global.aplInput.shell_key ? global.aplInput : null;
     var TABS = BASE.slice(), mediaIds = "";
     var tabEls = [], tabIndex = 0, focusOn = "tabs", current = null;
 
@@ -38,6 +39,16 @@
         if (TV.pref("guideTab") === false) base = base.filter(function (t) { return t.id !== "guide"; });
         var after = base.map(function (t) { return t.id; }).indexOf("series") + 1;
         TABS = base.slice(0, after).concat(media, base.slice(after));
+        if (controller) {
+            var catalog = BASE.concat(media), guide = TV.pref("guideTab") !== false && !(TV.SMALL && TV.pref("tvGuide") === false);
+            var sports = TV.pref("sportsTab") !== false;
+            TABS = [];
+            for (var n = 0; n < catalog.length; n++) {
+                var id = controller.tab_at(n, +guide, +sports, media.length);
+                if (id < 0) break;
+                TABS.push(catalog[id]);
+            }
+        }
         var nav = TV.$("tabs");
         nav.innerHTML = "";
         tabEls = TABS.map(function (t) {
@@ -48,6 +59,7 @@
         });
     }
     function paintTabs() {
+        if (controller) controller.set_tabs(TABS.length, tabIndex, +(focusOn === "view"));
         tabEls.forEach(function (e, i) {
             e.classList.toggle("is-focused", focusOn === "tabs" && i === tabIndex);
             e.classList.toggle("is-current", TABS[i].id === current);
@@ -85,8 +97,31 @@
     }
 
     var switchTimer = null;
+    function dispatchTablet(code) {
+        var v = viewOf(current);
+        switch (controller.shell_key(code, +(current === "home"))) {
+            case 1: TV.sound.edge(); break;
+            case 2:
+                tabIndex = controller.selected_tab();
+                TV.sound.tick(); paintTabs(); clearTimeout(switchTimer);
+                switchTimer = setTimeout(function () { go(TABS[tabIndex].id); }, 110);
+                break;
+            case 3:
+                clearTimeout(switchTimer);
+                if (current !== TABS[tabIndex].id) go(TABS[tabIndex].id);
+                if (code === TV.KEY.DOWN) TV.sound.tick();
+                toView(); break;
+            case 4: clearTimeout(switchTimer); go("home"); break;
+            case 5: clearTimeout(switchTimer); askQuit(); break;
+            case 6: clearTimeout(switchTimer); go("live", true); viewOf("live").key(code); break;
+            case 7: if (!v.key(code) && code === TV.KEY.UP) { TV.sound.tick(); toTabs(); } break;
+            case 8: if (!v.backHandled || !v.backHandled()) toTabs(); break;
+            case 9: v.ok(); break;
+        }
+    }
     var screen = {
         key: function (code) {
+            if (controller) return dispatchTablet(code);
             var K = TV.KEY;
             if (focusOn === "tabs") {
                 if (code === K.LEFT || code === K.RIGHT) {
@@ -112,6 +147,7 @@
             if (!handled && code === K.UP) { TV.sound.tick(); toTabs(); }
         },
         ok: function () {
+            if (controller) return dispatchTablet(TV.KEY.ENTER);
             if (focusOn === "tabs") { clearTimeout(switchTimer); if (current !== TABS[tabIndex].id) go(TABS[tabIndex].id); toView(); return; }
             viewOf(current).ok();
         },
