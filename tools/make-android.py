@@ -65,6 +65,7 @@ html = re.sub(r'\s*<!-- Samsung API[^>]*-->\s*<script src="\$WEBAPIS/webapis/web
 import base64, tempfile
 with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["node", os.path.join(ROOT, "tools", "test-tablet.cjs")], check=True)
+    subprocess.run(["node", os.path.join(ROOT, "tools", "test-live.cjs")], check=True)
     wasm = os.path.join(tmp, "input.wasm")
     source = os.path.join(AND, "input", "lib.rs")
     subprocess.run(["rustup", "target", "add", "wasm32-unknown-unknown"], check=True)

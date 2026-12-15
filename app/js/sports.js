@@ -19,7 +19,112 @@
 
     /* The leagues, in the order of the page, grouped by country or region (the choice of favourites shows the groups).
        [ESPN's name, the name shown, kind: i national teams, w women, f friendlies, the group] */
+    // Darts events have individual competitors and sessions rather than club schedules.
+    var DARTS = [
+        ["world","PDC World Championship"], ["premier","Premier League Darts"],
+        ["matchplay","World Matchplay"], ["grandprix","World Grand Prix"],
+        ["slam","Grand Slam of Darts"], ["ukopen","UK Open"], ["worldcup","World Cup of Darts"],
+        ["europe","European Tour & Championship"], ["series","World Series of Darts"],
+        ["players","Players Championship"], ["masters","World Masters"],
+        ["women","Women's Series & Matchplay","w"], ["wdf","WDF"], ["other","Other darts"]
+    ];
+    function dartLeague(name) {
+        var patterns = [/world (darts )?championship|world darts\b/,/premier league/,/matchplay/,/grand prix/,
+            /grand slam/,/uk open/,/world cup/,/european|euro tour/,/world series|darts masters/,/players championship/,/masters/];
+        var s = String(name).toLowerCase().replace(/[-,]/g," ").replace(/\s+/g," ");
+        if (/women|ladies/.test(s)) return DARTS[11];
+        if (/\bwdf\b/.test(s)) return DARTS[12];
+        for (var i=0;i<patterns.length;i++) if (patterns[i].test(s)) return DARTS[i];
+        return DARTS[13];
+    }
+    function dartDate(ms) { return new Date(ms).toISOString().slice(0,10); }
+    function dartSide(p, score, won) {
+        return { id:"dart-"+p.id, name:p.name, short:p.name, nick:p.shortName || p.name, loc:"",
+            logo:"", color:"", alt:"", score:score && score.current != null ? String(score.current) : "", winner:won };
+    }
+    function readDart(e) {
+        if (!e || !e.id || !e.homeTeam || !e.awayTeam || !e.homeTeam.name || !e.awayTeam.name || !(+e.startTimestamp > 0)) return null;
+        var tr = e.tournament || {}, name = (tr.uniqueTournament || {}).name || tr.name || "";
+        var lg = dartLeague(name), status = (e.status || {}).type, hs = e.homeScore || {}, as = e.awayScore || {};
+        var state = /^(finished|afterextra|walkover|canceled|cancelled|retired)$/.test(status) ? "post" :
+            /^(inprogress|pause|interrupted)$/.test(status) ? "in" : "pre";
+        var rows = [];
+        for (var i=1;i<=15;i++) {
+            var h=hs["period"+i], a=as["period"+i];
+            if (typeof h === "number" && typeof a === "number" && (h || a))
+                rows.push({label:T("Set {n}",{n:i}),h:String(h),a:String(a),hv:h,av:a,unit:""});
+        }
+        return {id:"darts:"+e.id, sport:"darts", lkey:"darts/"+lg[0], league:lg, src:"darts",
+            start:e.startTimestamp*1000, state:state, status:/cancel/.test(status)?"CANCEL":status==="postponed"?"POSTPONED":"",
+            home:dartSide(e.homeTeam,hs,e.winnerCode===1), away:dartSide(e.awayTeam,as,e.winnerCode===2),
+            venue:(e.venue || {}).name || "", note:[lg[1]!==name?name:"",(e.roundInfo||{}).name].filter(Boolean).join(" · "),
+            bc:[], clock:"", period:0, dartStats:rows, noScore:hs.current==null || as.current==null };
+    }
+    var dartCooldown=0;
+    function dartDay(date) {
+        var k="darts/"+date, c=cache[k], now=Date.now();
+        if (c && now-c.at < (hot(c.list)?25000:600000)) return Promise.resolve(c.list);
+        if (pending[k]) return pending[k];
+        if (now < dartCooldown) return Promise.resolve(null);
+        pending[k]=limited(function () {
+            if (Date.now()<dartCooldown) return Promise.reject(new Error("Darts unavailable"));
+            return TV.fetchJSON("https://api.sofascore.com/api/v1/sport/darts/scheduled-events/"+date,{timeout:7500});
+        }).then(function (data) {
+            if (!data || !Array.isArray(data.events)) throw new Error("No darts feed");
+            var list=data.events.map(readDart).filter(Boolean);
+            cache[k]={at:Date.now(),list:list}; delete pending[k]; return list;
+        }).catch(function () { delete pending[k]; dartCooldown=Date.now()+120000; return null; });
+        return pending[k];
+    }
+    // Date requests use UTC. Filter again by the viewer's local day, including DST.
+    function dartRange(from,to) {
+        var jobs=[];
+        for (var d=Math.floor(from/86400000)*86400000;d<to;d+=86400000) jobs.push(dartDay(dartDate(d)));
+        return Promise.all(jobs).then(function (lists) {
+            var out=[], seen={};
+            lists.forEach(function (list) { (list||[]).forEach(function (m) {
+                if (!seen[m.id] && m.start>=from && m.start<to) { out.push(m); seen[m.id]=1; }
+            }); });
+            return out;
+        });
+    }
+    function dartProgramme(title) {
+        return /\b(?:darts|pdc|wdf)\b/i.test(title) && !/\b(?:highlights?|replay|classic|repeat|best of|review)\b/i.test(title);
+    }
+    // A guide may name only a session. Keep it playable without inventing opponents or scores.
+    function dartSessions(from,to,events) {
+        var cat=D.catalog();
+        if (!cat || !cat.live || !TV.epg.scanSlices) return Promise.resolve(events);
+        return new Promise(function (resolve) {
+            TV.epg.scanSlices(cat.live.chans.filter(visibleChan),function (s,e) {return s>=from && s<to && e>Date.now();},function (groups) {
+                var out=events.slice(), seen={};
+                groups.forEach(function (g) { g.progs.forEach(function (p) {
+                    var title=String(p[2]||"");
+                    if (!dartProgramme(title)) return;
+                    var lg=dartLeague(title), id="darts:tv:"+lg[0]+":"+p[0];
+                    if (seen[id] || events.some(function(m){return m.start>=p[0]-900000 && m.start<p[1] && (lg[0]==="other" || m.league[0]===lg[0]);})) return;
+                    seen[id]=1;
+                    out.push({id:id,sport:"darts",src:"darts",league:lg,lkey:"darts/"+lg[0],state:p[0]<=Date.now()?"in":"pre",start:p[0],sessionEnd:p[1],
+                        status:"",clock:"",period:0,bc:[],note:"TV guide",venue:"",noScore:true,dartStats:[],
+                        home:dartSide({id:"guide",name:title}),away:dartSide({id:"time",name:TV.hhmm(p[0])+" – "+TV.hhmm(p[1])})});
+                }); });
+                resolve(out);
+            });
+        });
+    }
+    function dartPlayers(slug) {
+        return dartRange(dayStart(-1),dayStart(2)).then(function (list) {
+            var players={}, all=[];
+            function add(t) { if (!players[t.id]) { players[t.id]=true; all.push(t); } }
+            function take(m) { if (m.sport==="darts" && !m.sessionEnd && m.league[0]===slug) { add(m.home); add(m.away); } }
+            list.forEach(take); Object.keys(store).forEach(function (k) { take(store[k]); });
+            setup.d.teams.forEach(function (t) { if(t.s==="darts") add({id:t.id,name:t.n,short:t.n,logo:t.logo}); });
+            return all.sort(function (a,b) {return a.name.localeCompare(b.name);});
+        });
+    }
+
     var SPORTS = [
+        { id: "darts", label: "Darts", all: true, leagues: DARTS },
         { id: "soccer", label: US ? "Soccer" : "Football", leagues: [
             ["uefa.champions", "Champions League", "", "European Cups"], ["uefa.europa", "Europa League", "", "European Cups"],
             ["uefa.europa.conf", "Conference League", "", "European Cups"], ["uefa.super_cup", "UEFA Super Cup", "", "European Cups"],
@@ -87,6 +192,7 @@
         var f = chosen();
         if (!f) return !kind(lg, "w") && !kind(lg, "x") && lg[0] !== "club.friendly";
         if (f.sports.indexOf(sp.id) < 0 || f.leagues.indexOf(sp.id + "/" + lg[0]) < 0) return false;
+        if (sp.id === "darts") return !kind(lg,"w") || !!f.types.women;
         if (kind(lg, "w") ? !f.types.women : !f.types.men) return false;
         return !kind(lg, "f") || !!f.types.friendly;
     }
@@ -410,6 +516,7 @@
         if (/POSTPONED/.test(n)) return { text: T("Postponed"), done: m.state === "post" };
         if (/CANCEL|ABANDON/.test(n)) return { text: T("Cancelled"), done: true };
         if (m.state === "pre") return { text: TV.hhmm(m.start) };
+        if (m.sport === "darts") return m.state === "in" ? { text:T("Live"), live:true } : { text:T("Final"), done:true };
         if (m.src === "365") return m.state === "in" ? { text: live365(m), live: true } : { text: T("Final"), done: true };
         if (m.state === "in") {
             if (/HALFTIME/.test(n)) return { text: T("Half-time"), live: true };
@@ -740,7 +847,7 @@
              ["beIN SPORTS", "BEIN SPORTS*", "ger.1 ger.dfb_pokal eng.fa fra.2 ita.coppa_italia esp.copa_del_rey basketball/nba handball/s365:6182 handball/s365:542"],
              ["Ligue 1+", "LIGUE 1+*|LIGUE1+*", "fra.1"], ["France Télévisions", "FRANCE 2|FRANCE 3|FRANCE 4", "fra.coupe_de_france rugby/180659 rugby/271937 rugby/272073"],
              ["TF1", "TF1", "rugby/17567 rugby/289234"]],
-        GB: [["Sky Sports", "SKY SPORTS*", "eng.1 eng.2 eng.league_cup sco.1 ger.1"], ["TNT Sports", "TNT SPORTS*", TV_UCL + " ita.1 rugby/267979"],
+        GB: [["Sky Sports", "SKY SPORTS DARTS*|SKY SPORTS MAIN EVENT*|SKY SPORTS ARENA*", "darts/world"], ["Sky Sports", "SKY SPORTS*", "eng.1 eng.2 eng.league_cup sco.1 ger.1"], ["TNT Sports", "TNT SPORTS*", TV_UCL + " ita.1 rugby/267979"],
              ["BBC", "BBC ONE|BBC TWO|BBC THREE", "eng.fa rugby/180659"], ["Premier Sports", "PREMIER SPORTS*", "esp.1"]],
         ES: [["Movistar Plus+", "M+*|MOVISTAR*", TV_UCL + " esp.1 esp.copa_del_rey ger.1"], ["DAZN", "DAZN*", "esp.1 eng.1 ita.1"]],
         IT: [["Sky Sport", "SKY SPORT*", TV_UCL + " eng.1 ger.1 ita.1"], ["DAZN", "DAZN*", "ita.1 esp.1"]],
@@ -783,6 +890,7 @@
         if (!cat || !ms.length) { ms.forEach(function (m) { where[m.id] = { langs: {}, order: [], n: 0 }; }); refreshShown(); return; }
         finding = true;
         var idx = {}, found = {}, chans = cat.live.chans.filter(visibleChan), now = Date.now();
+        var dartMatches = ms.filter(function (m) {return m.sport === "darts";});
         ms.forEach(function (m) { found[m.id] = []; });
         var from = Infinity, to = 0;
         ms.forEach(function (m) { if (m.start < guideEnd()) { from = Math.min(from, m.start - 50 * 60000); to = Math.max(to, m.start + 3 * 3600000); } });
@@ -845,6 +953,14 @@
                     for (var p = 0; p < gr.progs.length; p++) {
                         var pr = gr.progs[p], ft = folded(pr[2]), h = hits(ft, idx);
                         if (NOT_LIVE.test(ft)) continue;
+                    if (dartMatches.length && dartProgramme(pr[2])) {
+                        var comp = dartLeague(pr[2]);
+                        dartMatches.forEach(function (dm) {
+                            if (dm.league[0] !== comp[0] || pr[0] > dm.start + 900000 || pr[1] <= dm.start) return;
+                            if (comp[0] === "other" && !dm.sessionEnd) return;
+                            gr.chans.forEach(function (ch) { found[dm.id].push({ch:ch,how:"guide",prog:pr}); });
+                        });
+                    }
                         if (pr[3] && (!h || !full(h)) && (h || SPORTY.test(ft))) {
                             var both = hits(ft + folded(String(pr[3]).slice(0, 240)), idx);
                             if (both) h = both;
@@ -1092,7 +1208,7 @@
            the crests in their halves and the time in a dark capsule; in play and after, Apple's scoreboard across
            the tile (crest, score, the clock or "Final", score, crest), the loser's score dimmed, LIVE in its capsule. */
         c._update = function () {
-            var st = statusOf(m), two = sides(m), w = where[m.id], bits = [], board = m.state !== "pre" && !/CANCEL|POSTPONED/.test(m.status);
+            var st = statusOf(m), two = sides(m), w = where[m.id], bits = [], board = !m.noScore && m.state !== "pre" && !/CANCEL|POSTPONED/.test(m.status);
             var cr = function (t, cls) { return "<i class='mc__crest" + cls + "' style='background-image:" + esc(crestBg(crest(t, m.sport), 160)) + "'></i>"; };
             /* the capsule between the scores: a short word as it is; the period and the clock on two lines ("QT2", "06:52");
                a long word smaller, on two lines if it must ("Terminé (t.a.b.)") */
@@ -1243,7 +1359,7 @@
     Hero.prototype.setActive = function (on) { this.active = on; if (on) this.nav.refocus(); else this.nav.blur(); this.near(); };
     /* A match's picture layer, made (or made again when its photo or score changed) without touching the text */
     Hero.prototype.slideFor = function (m) {
-        var self = this, two = sides(m), score = m.state !== "pre" && !/CANCEL|POSTPONED/.test(m.status), ph = photoNow(m);
+        var self = this, two = sides(m), score = !m.noScore && m.state !== "pre" && !/CANCEL|POSTPONED/.test(m.status), ph = photoNow(m);
         if (ph === undefined) photoOf(m).then(function (p) { if (p && self.items[self.index] === m) self.draw(); });
         if (!this.slidesEl) {
             this.root.innerHTML = "<div class='sh__slides'></div><div class='sh__fg'></div>";
@@ -1295,7 +1411,7 @@
                : w.n ? list.slice(0, 3).map(function (x) { return x.ch.name; }).join(", ") + (list.length > 3 ? " +" + (list.length - 3) : "") + " · " + langName(w.order[0]) +
                                  (w.order.length > 1 ? " · " + T("Also in {langs}", { langs: w.order.slice(1, 4).map(langName).join(", ") }) : "")
                            : w.net ? T("On {net} where you live", { net: w.net }) : farAhead(m) ? T("The channel comes with your TV guide, the day before.") : T("Not in your lists");
-        var score = m.state !== "pre" && !/CANCEL|POSTPONED/.test(m.status);
+        var score = !m.noScore && m.state !== "pre" && !/CANCEL|POSTPONED/.test(m.status);
         /* Apple TV's hero: the whole width, under the menu and the tabs; the two clubs' colours on a slant with the
            jersey's mesh, the crests and the score or the time on the right, the text at the bottom left, one white
            capsule and a round glass button, the dots in the middle at the bottom. */
@@ -1557,6 +1673,11 @@
         }
         var asked0 = {};
         SPORTS.forEach(function (sp) {
+            if (sp.id === "darts") {
+                if (sp.leagues.some(function (lg) { return follows(sp,lg); }) || hasTeams(sp.id))
+                    jobs.push(dartRange(from,to).then(function (events) { return dartSessions(from,to,events); }).catch(function () {return null;}));
+                return;
+            }
             if (sp.all) { if (sp.leagues.some(function (lg) { return follows(sp, lg); }) || hasTeams(sp.id)) ask(sp, null); return; }
             sp.leagues.forEach(function (lg) { if (follows(sp, lg)) { asked0[sp.id + "/" + lg[0]] = 1; ask(sp, lg); } });
         });
@@ -1635,6 +1756,11 @@
             var sp = sportOf(m.sport), k = m.lkey + "|" + espnDay(m.start);
             if (!sp || ask[k]) return;
             ask[k] = 1;
+            if (m.sport === "darts") {
+                if (m.sessionEnd) { m.state=now>=m.sessionEnd?"post":now>=m.start?"in":"pre"; jobs.push(Promise.resolve([m])); }
+                else jobs.push(dartDay(dartDate(m.start)));
+                return;
+            }
             jobs.push((is365(m.league) ? range365(sp, m.league, dayStart(0), dayStart(1)) : league(sp, m.league, espnDay(m.start))).then(null, function () { return null; }));
         });
         if (!jobs.length) return;
@@ -1655,6 +1781,11 @@
     var details = {}, videos = {}, videoFound = {};
     function eventId(m) { return m.id.slice(m.id.indexOf(":") + 1); }
     function summaryOf(m) {
+        if (m.sport === "darts") {
+            var summary = {events:[],stats:m.dartStats || [],scorers:{h:[],a:[]},lineups:[],form:[]};
+            details[m.id] = {at:Date.now(),d:summary};
+            return Promise.resolve(summary);
+        }
         var c = details[m.id];
         if (c && c.p) return c.p;
         if (c && Date.now() - c.at < (isLive(m) ? 30000 : 10 * 60000)) return Promise.resolve(c.d);
@@ -1997,6 +2128,7 @@
         if (ready) { yt.pre = null; ytCmd("play"); }
         var fr = yt.el.querySelector(".ytp__f");
         if (fr) fr.onload = function () { TV.log("sports: summary page loaded in its frame"); };
+        yt.el.appendChild(TV.backButton());
         TV.pushNav(ytScreen);
         TV.ytPlaying = true;
         ytDraw(); ytBar();
@@ -2067,7 +2199,7 @@
         TV.popNav(ytScreen);
     }
     var ytScreen = {
-        tap: function () { this.ok(); },
+        tap: function (e) { if (e.target.closest(".tablet-back")) closeYt(); else if (!yt.el.classList.contains("is-bar")) ytBar(); else this.ok(); },
         key: function (code) {
             var K = TV.KEY;
             if (TV.isBack(code) || code === K.STOP) { TV.sound.tick(); closeYt(); return; }
@@ -2153,6 +2285,7 @@
         var list = w && w.langs[sheet.lang] ? w.langs[sheet.lang] : [];
         sheet.list = list;
         r.innerHTML = "";
+        r.appendChild(TV.backButton());
         var bg = el("div", "match__bg");
         var cols = colours(two[0], two[1]);
         bg.style.background = "radial-gradient(70% 90% at 0% 30%, " + rgba(cols[0], 0.55) + " 0%, rgba(6,7,11,0) 70%), radial-gradient(70% 90% at 100% 30%, " +
@@ -2169,7 +2302,7 @@
         var inn = el("div", "match__in");
         r.appendChild(inn);
         inn.appendChild(el("div", "match__kicker", leagueLogo(m, 64) + "<span>" + esc([T(m.league[1]), m.note].filter(Boolean).join(" · ")) + "</span>"));
-        var score = m.state !== "pre" && !/CANCEL|POSTPONED/.test(m.status);
+        var score = !m.noScore && m.state !== "pre" && !/CANCEL|POSTPONED/.test(m.status);
         var board = el("div", "match__board");
         function side(t, k) {
             var goals = d ? d.scorers[t === m.home ? "h" : "a"] : [];
@@ -2386,6 +2519,7 @@
     }
     var sheetScreen = {
         tap: function (e) {
+            if (e.target.closest(".tablet-back")) { closeMatch(); return; }
             if (TV.tapNav(sheet.nav, e, function () { sheet.zone = "btns"; })) return;
             var i = sheet.tabNav ? TV.hit(sheet.tabNav.tiles, e.target) : -1;
             if (i >= 0) { sheet.zone = "tabs"; sheet.tabNav.focus(i); showTab(i); sheet.paint(); return; }
@@ -2431,6 +2565,7 @@
     var teamLists = {};
     var teamCache = {};
     function teamsOf(sportId, slug) {
+        if (sportId === "darts") return dartPlayers(slug);
         var k = sportId + "/" + slug;
         if (String(slug).indexOf("s365:") === 0) {
             if (!teamLists[k]) teamLists[k] = limited(function () { return TV.fetchJSON(S365 + "standings/?" + q365() + "&competitions=" + slug.slice(5), { timeout: 15000 }); }).then(function (j) {
@@ -2537,6 +2672,7 @@
         return { sports: ["soccer", "rugby", "basketball"].concat(US ? ["football", "hockey"] : []), types: { men: 1, women: 0, friendly: 1 }, leagues: leagues, teams: [] };
     }
     var SPORT_ICONS = {
+        darts: '<circle cx="11" cy="13" r="9"/><circle cx="11" cy="13" r="5"/><circle cx="11" cy="13" r="1"/><path d="M11 13L21 3M17 7V3L20 1V4L23 4L21 7Z"/>',
         soccer: '<circle cx="12" cy="12" r="9"/><path d="M12 7.2l3.8 2.8-1.4 4.4H9.6L8.2 10z"/><path d="M12 3v4.2M15.8 10l4.6-1.6M14.4 14.4l2.8 3.8M9.6 14.4l-2.8 3.8M8.2 10L3.6 8.4"/>',
         rugby: '<ellipse cx="12" cy="12" rx="9.5" ry="5.6" transform="rotate(-38 12 12)"/><path d="M8.6 15.4l6.8-6.8M10.2 11.4l2.4 2.4M11.8 9.8l2.4 2.4"/>',
         basketball: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18M5.7 5.7c3.4 3.2 3.4 9.4 0 12.6M18.3 5.7c-3.4 3.2-3.4 9.4 0 12.6"/>',
@@ -2596,7 +2732,7 @@
         SPORTS.forEach(function (sp) {
             if (d.sports.indexOf(sp.id) < 0) return;
             sp.leagues.forEach(function (lg) {
-                if (kind(lg, "x") || (kind(lg, "w") ? !d.types.women : !d.types.men) || (kind(lg, "f") && !d.types.friendly)) return;
+                if (kind(lg, "x") || (kind(lg, "w") ? !d.types.women : sp.id !== "darts" && !d.types.men) || (kind(lg, "f") && !d.types.friendly)) return;
                 out.push({ sp: sp, lg: lg, key: sp.id + "/" + lg[0] });
             });
         });
@@ -2621,12 +2757,13 @@
                       [T("Your competitions"), T("Sports shows only these. The ones followed most where you live are already ticked.")],
                       [T("Your clubs"), T("Their matches come first in My Teams, with their next match, even in another competition.")],
                       [T("Your national teams"), T("Their matches come first in My Teams too.")]];
+        if (d.sports.indexOf("darts") >= 0) TITLES[2] = ["Clubs & players","Choose a darts competition to follow players on the schedule."];
         var FIND = ["", T("Find a competition"), T("Find a club"), T("Find a national team")];
         r.innerHTML = "";
         var inn = el("div", "sfav__in");
         r.appendChild(inn);
         var steps = el("div", "sfav__steps");
-        [T("Sports"), T("Competitions"), T("Clubs"), T("National Teams")].forEach(function (s, i) {
+        [T("Sports"), T("Competitions"), d.sports.indexOf("darts") >= 0 ? "Clubs & players" : T("Clubs"), T("National Teams")].forEach(function (s, i) {
             steps.appendChild(el("div", "sfav__step" + (i === step ? " is-on" : i < step ? " is-done" : ""), "<b>" + (i < step ? TV.icon("check", 20) : i + 1) + "</b>" + esc(s)));
         });
         inn.appendChild(steps);
@@ -2663,7 +2800,7 @@
             });
         }
         function teamTile(t, s, l, nat, label) {
-            tile(art(nat ? crest(t, s) : t.logo, 120) + name(shown(t, false)) + sub(label), teamIndex(s, t.id) >= 0, function () {
+            tile(art(nat || s === "darts" ? crest(t, s) : t.logo, 120) + name(shown(t, false)) + sub(label), teamIndex(s, t.id) >= 0, function () {
                 var i = teamIndex(s, t.id);
                 if (i >= 0) { d.teams.splice(i, 1); return false; }
                 d.teams.push({ s: s, l: l, id: t.id, n: t.name, logo: t.logo, nat: nat ? 1 : 0 });
@@ -2722,7 +2859,12 @@
             }
         } else if (step === 0) {
             head(T("Sports"));
-            SPORTS.forEach(function (sp) { tile("<i class='sfav__logo sfav__logo--icon'>" + sportIcon(sp.id) + "</i>" + name(T(sp.label)), d.sports.indexOf(sp.id) >= 0, function () { return toggle(d.sports, sp.id); }, "is-small"); });
+            SPORTS.forEach(function (sp) { tile("<i class='sfav__logo sfav__logo--icon'>" + sportIcon(sp.id) + "</i>" + name(T(sp.label)), d.sports.indexOf(sp.id) >= 0, function () {
+                var on = toggle(d.sports, sp.id);
+                if (on && sp.id === "darts" && !d.leagues.some(function (k) { return k.indexOf("darts/") === 0; }))
+                    DARTS.forEach(function (lg) { if (!kind(lg,"w") || d.types.women) d.leagues.push("darts/"+lg[0]); });
+                return on;
+            }, "is-small"); });
             head(T("Matches"));
             [["men", T("Men's competitions")], ["women", T("Women's competitions")], ["friendly", T("Friendlies")]].forEach(function (x) {
                 tile(name(x[1]), !!d.types[x[0]], function () { d.types[x[0]] = d.types[x[0]] ? 0 : 1; return !!d.types[x[0]]; }, "is-small is-text");
@@ -2925,6 +3067,10 @@
         // your teams' matches over the season: what comes, then what was played, and those already seen on the page
         Object.keys(store).forEach(function (k) {
             var m = store[k], d = dayKey(m.start), l;
+            if (m.sport === "darts" && activeKey(m)) {
+                var marks = cal.marks[espnDay(m.start)] = cal.marks[espnDay(m.start)] || [];
+                if (marks.indexOf(m.lkey)<0) marks.push(m.lkey);
+            }
             if (!isFavMatch(m)) return;
             l = cal.mine[d] = cal.mine[d] || [];
             if (!l.some(function (x) { return x.id === m.id; })) l.push(m);

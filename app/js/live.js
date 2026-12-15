@@ -14,8 +14,114 @@
 
     var TV = global.TV, el = TV.el, esc = TV.esc, T = TV.t, D = TV.data;
     var FULL = [0, 0, 1920, 1080];
-    var root, hero, wait, chipStrip, cardsBox, nextBox, hint, cards, chipEls = [], cats = [], catIndex = 0, chipScroll = 0;
-    var zone = "cards", playing = null, visible = false, built = false, previewTimer = null, chipTimer = null;
+    var root, hero, wait, chipStrip, cardsBox, nextBox, cards, chipEls = [], cats = [], catIndex = 0, cursor = 0, sectionTitle;
+    var zone = "cards", playing = null, visible = false, built = false, previewTimer = null;
+
+    // Each pane owns its native scroll position. Only render visible channel rows
+    // and a small overscan, even when All Channels contains thousands of entries.
+    function ChannelGrid(inner) {
+        var self = this, size = 270, cols = 4, frame = 0, previous = "";
+        this.items = []; this.index = 0; this.active = false; this.cards = {};
+        function draw() {
+            frame = 0;
+            var count = self.items.length;
+            var first = Math.max(0, Math.floor(cardsBox.scrollTop / size) - 1) * cols;
+            var end = Math.min(count, (Math.ceil((cardsBox.scrollTop + cardsBox.clientHeight) / size) + 1) * cols);
+            Object.keys(self.cards).forEach(function (key) {
+                if (+key < first || +key >= end) { inner.removeChild(self.cards[key]); delete self.cards[key]; }
+            });
+            for (var i = first; i < end; i++) {
+                var node = self.cards[i];
+                if (!node) {
+                    node = self.cards[i] = renderCard(self.items[i]);
+                    node.style.left = (18 + i % cols * 326) + "px";
+                    node.style.top = (14 + Math.floor(i / cols) * size) + "px";
+                    node.setAttribute("data-live-item", i);
+                    inner.appendChild(node);
+                }
+                node.classList.toggle("is-focused", self.active && self.index === i);
+            }
+            var range = first + "/" + end;
+            if (range !== previous) { previous = range; TV.epg.ensure(self.items.slice(first, end)); }
+        }
+        function queue() { if (!frame) frame = requestAnimationFrame(draw); }
+        cardsBox.addEventListener("scroll", queue, {passive:true});
+        global.addEventListener("resize", queue);
+        this.current = function () { return this.items[this.index]; };
+        this.setActive = function (active) { this.active = active; draw(); };
+        this.refresh = function () { inner.innerHTML = ""; self.cards = {}; previous = ""; draw(); };
+        this.set = function (items, i) {
+            self.items = items; self.index = i;
+            inner.style.height = Math.ceil(items.length / cols) * size + "px";
+            cardsBox.scrollTop = Math.floor(i / cols) * size;
+            self.refresh();
+        };
+        this.focus = function (i, silent, keepScroll) {
+            if (!self.items[i]) return;
+            self.index = i;
+            var y = Math.floor(i / cols) * size;
+            if (!keepScroll) {
+                if (y < cardsBox.scrollTop) cardsBox.scrollTop = y;
+                else if (y + size > cardsBox.scrollTop + cardsBox.clientHeight)
+                    cardsBox.scrollTop = Math.max(0, y + size - cardsBox.clientHeight);
+            }
+            draw();
+            if (!silent) onCardFocus(i, self.current());
+        };
+        this.move = function (d) {
+            var i = self.index + d;
+            if (!self.items[i]) return false;
+            self.focus(i); TV.sound.tick(); return true;
+        };
+    }
+
+    function backToCategories() {
+        cursor = catIndex; zone = "chips"; cards.setActive(false); paintChips();
+    }
+    function choose(i, held) {
+        if (!cats[i]) return;
+        cursor = i; zone = "chips";
+        if (held && cats[i].mine) { groupChipMenu(cats[i]); return; }
+        if (held && cats[i].kind) {
+            TV.categoryMenu(cats[i], function () { afterGroups(); }); return;
+        }
+        if (i !== 0) catIndex = i;
+        view.ok();
+    }
+    function selectCard(i, held) {
+        if (!cards.items[i]) return;
+        zone = "cards"; cards.active = true; cards.focus(i, true, true);
+        TV.uncalm(infoTimer); clearTimeout(previewTimer);
+        hero.classList.remove("is-out"); nextBox.classList.remove("is-out");
+        infoFor = cards.current(); showInfo(infoFor);
+        if (held) view.longOk(); else view.ok();
+    }
+    function bindPane(pane, action) {
+        var press, held, origin;
+        function target(t) { return t.closest("[data-live-item]"); }
+        function cancel() { clearTimeout(press); origin = null; }
+        pane.addEventListener("pointerdown", function (e) {
+            cancel(); held = null;
+            var n = target(e.target);
+            if (!n || !e.isPrimary || e.button !== 0) return;
+            origin = [e.clientX, e.clientY];
+            press = setTimeout(function () {
+                if (!origin || !visible || !pane.contains(n) || TV.topNav() !== TV.shell.screen) return;
+                held = n; action(+n.getAttribute("data-live-item"), true);
+            }, 600);
+        });
+        pane.addEventListener("pointermove", function (e) {
+            if (origin && (Math.abs(e.clientX-origin[0]) > 12 || Math.abs(e.clientY-origin[1]) > 12)) cancel();
+        });
+        ["pointerup","pointercancel","scroll"].forEach(function (ev) { pane.addEventListener(ev, cancel, {passive:true}); });
+        pane.addEventListener("contextmenu", function(e) { e.preventDefault(); });
+        pane.addEventListener("click", function (e) {
+            var n = target(e.target);
+            if (!n || n === held || !visible || TV.topNav() !== TV.shell.screen) return;
+            if (TV.shell.focusOn() !== "view") TV.shell.toView();
+            action(+n.getAttribute("data-live-item"), false);
+        });
+    }
 
     function build() {
         root = TV.$("v-live");
@@ -27,7 +133,10 @@
         root.appendChild(hero);
         var chips = el("div", "lv__chips");
         chipStrip = el("div", "lv__chipstrip");
+        chips.appendChild(el("div", "lv__head", esc(T("Live TV"))));
         chips.appendChild(chipStrip);
+        sectionTitle = el("div", "lv__section");
+        root.appendChild(sectionTitle);
         root.appendChild(chips);
         cardsBox = el("div", "lv__cards");
         var inner = el("div", "lv__cardin");
@@ -35,10 +144,12 @@
         root.appendChild(cardsBox);
         nextBox = el("div", "lv__next");
         root.appendChild(nextBox);
-        hint = el("div", "lv__hint", esc(T("OK: full screen · Hold OK: favorites, multiview")));
-        root.appendChild(hint);
-        cards = new TV.HList({ clip: cardsBox, inner: inner, step: 336, viewW: 1728, render: function (ch, i) { var node = renderCard(ch); node.addEventListener("click", function () { if (TV.topNav() !== TV.shell.screen) return; TV.shell.toView(); zone = "cards"; cards.setActive(true); paintChips(); cards.focus(i); view.ok(); }); return node; }, onFocus: onCardFocus,
-            onWindow: function (a, b) { for (var i = a; i < b; i++) { var c = cards.items[i]; if (c) TV.prefetchLogo(c.logo); } } });
+        cards = new ChannelGrid(inner);
+        bindPane(chipStrip, choose);
+        bindPane(cardsBox, selectCard);
+        hero.addEventListener("click", function () {
+            if (TV.topNav() === TV.shell.screen && cards.current()) selectCard(cards.index, false);
+        });
         built = true;
     }
 
@@ -84,31 +195,29 @@
     }
     function buildChips() {
         chipStrip.innerHTML = "";
-        chipEls = cats.map(function (c) {
+        chipEls = cats.map(function (c, i) {
             var icon = c.id === "fav" ? TV.icon("star", 22) + "&nbsp;&nbsp;" : c.id === "pick" ? TV.icon("list", 22) + "&nbsp;&nbsp;" : c.mine ? TV.icon("tv", 22) + "&nbsp;&nbsp;" : "";
             var e = el("div", "chip", icon + (c.tag ? "<span class='lrow__flag'>" + esc(c.tag) + "</span>" : "") + esc(c.name) + (c.count ? "<span class='chip__n'>" + c.count + "</span>" : ""));
+            var label = el("span", "lv__label");
+            while (e.firstChild && !(e.firstChild.classList && e.firstChild.classList.contains("chip__n"))) label.appendChild(e.firstChild);
+            e.insertBefore(label, e.firstChild);
+            e.setAttribute("data-live-item", i);
             chipStrip.appendChild(e);
-            e.addEventListener("click", function () {
-                if (TV.topNav() !== TV.shell.screen) return;
-                TV.shell.toView(); zone = "chips"; catIndex = cats.indexOf(c);
-                cards.setActive(false); paintChips(); view.ok();
-            });
             return e;
         });
     }
     function paintChips() {
         var focusOn = zone === "chips" && TV.shell.focusOn() === "view";
+        if (!focusOn || !cats[cursor]) cursor = catIndex;
         chipEls.forEach(function (e, i) {
-            e.classList.toggle("is-focused", focusOn && i === catIndex);
+            e.classList.toggle("is-focused", focusOn && i === cursor);
             e.classList.toggle("is-current", i === catIndex);
         });
-        var c = chipEls[catIndex];
-        if (c) TV.lift(c);
+        var c = chipEls[focusOn ? cursor : catIndex];
         if (c) {
-            var x = c.offsetLeft, w = c.offsetWidth;
-            if (x - chipScroll + w > 1650) chipScroll = x + w - 1650;
-            if (x - chipScroll < 0) chipScroll = Math.max(0, x - 30);
-            chipStrip.style.transform = "translateX(" + (-chipScroll) + "px)";
+            var y = c.offsetTop, end = y + c.offsetHeight;
+            if (y < chipStrip.scrollTop) chipStrip.scrollTop = y;
+            else if (end > chipStrip.scrollTop + chipStrip.clientHeight) chipStrip.scrollTop = end - chipStrip.clientHeight;
         }
     }
     function loadCategory(keepId) {
@@ -118,6 +227,9 @@
         var items = D.channelsIn(c.id), idx = 0;
         var want = keepId || (playing && playing.id);
         if (want) for (var i = 0; i < items.length; i++) if (items[i].id === want || (items[i].variants && items[i].variants.some(function (v) { return v.id === want; }))) { idx = i; break; }
+        TV.uncalm(infoTimer);
+        hero.classList.remove("is-out"); nextBox.classList.remove("is-out");
+        sectionTitle.innerHTML = "<strong>" + esc(c.name) + "</strong><span>" + items.length + "</span>";
         cards.set(items, idx);
         cards.setActive(zone === "cards" && TV.shell.focusOn() === "view");
         var old = cardsBox.querySelector(".lv__empty");
@@ -173,6 +285,7 @@
     /* ---------- the programme, at the top left ---------- */
     function showInfo(ch) {
         if (TV.mark) TV.mark("info");
+        hero.classList.toggle("has-channel", !!ch);
         if (!ch) { hero.innerHTML = ""; nextBox.innerHTML = ""; return; }
         var n = TV.epg.now(ch), cur = n && n.cur, now = Date.now();
         var logo = el("div", "lv__logo");
@@ -187,7 +300,7 @@
         hero.appendChild(el("div", "lv__title", esc(cur ? cur[2] : ch.name)));
         if (cur) hero.appendChild(el("div", "lv__meta", "<span>" + TV.hhmm(cur[0]) + " – " + TV.hhmm(cur[1]) + "</span><div class='bar'><i style='width:" + Math.round(TV.epg.progress(cur) * 100) + "%'></i></div><span>" +
             esc(T("{n} min left", { n: Math.max(1, Math.round((cur[1] - now) / 60000)) })) + "</span>"));
-        else hero.appendChild(el("div", "lv__meta", "<span>" + esc(ch.name) + "</span>"));
+        else hero.appendChild(el("div", "lv__meta", esc(T("Full Screen"))));
         if (cur && cur[3]) hero.appendChild(el("div", "lv__desc", esc(cur[3])));
         // What comes next on this channel
         nextBox.innerHTML = "";
@@ -434,6 +547,7 @@
         },
         hide: function () {
             visible = false;
+            TV.uncalm(infoTimer);
             clearTimeout(previewTimer);
             document.body.classList.remove("in-live");
             if (!TV.osd.isOpen() && !TV.multiview.isOpen()) { TV.player.stop(); playing = null; }
@@ -445,29 +559,27 @@
             if (d >= 0) { TV.osd.number(d, function (num) { var ch = findNumber(num); if (ch) { select(ch.id); fullScreen(ch); } else TV.toast(T("No channel {n}", { n: num })); }); return true; }
             if (code === K.CH_UP || code === K.CH_DOWN) { zone = "cards"; cards.setActive(true); paintChips(); if (!cards.move(code === K.CH_UP ? -1 : 1)) TV.sound.edge(); return true; }
             if (zone === "chips") {
-                if (code === K.LEFT || code === K.RIGHT) {
-                    var n = catIndex + (code === K.LEFT ? -1 : 1);
-                    if (n < 0 || n >= cats.length) { TV.sound.edge(); return true; }
-                    catIndex = n; TV.sound.tick(); paintChips();
-                    clearTimeout(chipTimer);
-                    chipTimer = setTimeout(function () { loadCategory(); }, 380);
-                    return true;
-                }
-                if (code === K.DOWN) { if (cards.items.length) { zone = "cards"; cards.setActive(true); paintChips(); TV.sound.tick(); } else TV.sound.edge(); return true; }
-                if (code === K.UP) return false;
+                if (code === K.UP && cursor === 0) return false;
+                if (code === K.UP || code === K.DOWN) {
+                    cursor = TV.clamp(cursor + (code === K.UP ? -1 : 1), 0, cats.length - 1);
+                    paintChips(); TV.sound.tick();
+                } else if (code === K.RIGHT) this.ok();
                 return true;
             }
             switch (code) {
-                case K.LEFT: if (!cards.move(-1)) TV.sound.edge(); return true;
-                case K.RIGHT: if (!cards.move(1)) TV.sound.edge(); return true;
-                case K.UP: zone = "chips"; cards.setActive(false); paintChips(); TV.sound.tick(); return true;
-                case K.DOWN: TV.sound.edge(); return true;
+                case K.LEFT: if (cards.index % 4 === 0) backToCategories(); else cards.move(-1); return true;
+                case K.RIGHT: if (cards.index % 4 === 3 || !cards.move(1)) TV.sound.edge(); return true;
+                case K.UP: if (cards.index < 4) return false; cards.move(-4); return true;
+                case K.DOWN:
+                    if (!cards.move(4) && Math.floor(cards.index / 4) < Math.floor((cards.items.length - 1) / 4))
+                        cards.focus(cards.items.length - 1);
+                    return true;
                 case K.PLAY: case K.PLAYPAUSE: if (cards.current()) fullScreen(cards.current()); return true;
             }
             return false;
         },
         ok: function () {
-            if (zone === "chips" && cats[catIndex] && cats[catIndex].id === "pick") {
+            if (zone === "chips" && cursor === 0) {
                 var cur = TV.pref("liveCat");
                 pickCategory(cur, function (c) {
                     for (var i = 0; i < cats.length; i++) if (cats[i].id === c.id) { catIndex = i; break; }
@@ -476,19 +588,13 @@
                 }, cats.filter(function (x) { return x.id === "fav" || x.id === "recent" || x.id === "all" || x.mine; }));
                 return;
             }
-            if (zone === "chips") { clearTimeout(chipTimer); loadCategory(); if (cards.items.length) { zone = "cards"; cards.setActive(true); paintChips(); } return; }
+            if (zone === "chips") { catIndex = cursor; loadCategory(); paintChips(); if (cards.items.length) { zone = "cards"; cards.setActive(true); paintChips(); } return; }
             var ch = cards.current();
             if (ch) fullScreen(ch);
         },
-        canHold: function () { return zone === "cards" ? !!cards.current() : zone === "chips" && !!(cats[catIndex] && (cats[catIndex].kind || cats[catIndex].mine)); },
+        canHold: function () { return zone === "cards" ? !!cards.current() : zone === "chips" && !!(cats[cursor] && (cats[cursor].kind || cats[cursor].mine)); },
         longOk: function () {
-            if (zone === "chips" && cats[catIndex] && cats[catIndex].mine) { groupChipMenu(cats[catIndex]); return; }
-            if (zone === "chips") {                 // OK held on a category: hide it, or its whole country
-                TV.categoryMenu(cats[catIndex], function () {
-                    cats = categories(); catIndex = Math.min(catIndex, cats.length - 1); buildChips(); paintChips(); loadCategory();
-                });
-                return;
-            }
+            if (zone === "chips") { choose(cursor, true); return; }
             var ch = cards.current(); if (ch) channelMenu(ch);
         },
         refresh: function () {
@@ -503,12 +609,12 @@
         },
         /* Back (#47, as in TiviMate): deep in a list, to its first channel; there, to All Channels; then out as before */
         backHandled: function () {
-            if (zone === "chips") { zone = "cards"; cards.setActive(true); paintChips(); return true; }
+            if (zone === "chips") { if (!cards.items.length) return false; zone = "cards"; cards.setActive(true); paintChips(); return true; }
             if (cards.items.length && cards.index > 0) { cards.focus(0); TV.sound.tick(); return true; }
             var all = -1;
             for (var i = 0; i < cats.length; i++) if (cats[i].id === "all") { all = i; break; }
             if (all >= 0 && catIndex !== all) {
-                catIndex = all; clearTimeout(chipTimer); paintChips(); loadCategory();
+                catIndex = cursor = all; paintChips(); loadCategory();
                 zone = cards.items.length ? "cards" : "chips"; cards.setActive(zone === "cards"); paintChips(); TV.sound.tick();
                 return true;
             }

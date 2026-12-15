@@ -33,6 +33,7 @@
     function build() {
         root = TV.$("osd");
         root.innerHTML = "";
+        root.appendChild(TV.backButton());
         shade = el("div", "osd__shade");
         subsBox = el("div", "osd__subs");
         bar = el("div", "osd__bar");
@@ -1371,6 +1372,7 @@
     var screen = {
         tap: function (e) {
             var t = e.target, i;
+            if (t.closest(".tablet-back")) { finish(); return; }
             if (pop) {
                 var choice = t.closest(".osd__popitem");
                 if (choice) { pop.index = +choice.getAttribute("data-i"); popOk(); }

@@ -326,6 +326,13 @@
         return -1;
     }
     TV.hit = hit;
+    TV.backButton = function () {
+        var b = document.createElement("button");
+        b.className = "tablet-back"; b.type = "button";
+        b.innerHTML = '<svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>';
+        b.appendChild(document.createTextNode("Back"));
+        return b;
+    };
     TV.tapNav = function (nav, target, before) {
         var i = nav ? hit(nav.tiles, target.target) : -1;
         if (i < 0) return false;
@@ -367,7 +374,7 @@
     function nativeTarget(t) { return t.closest("input,textarea,select,a[href]"); }
     global.addEventListener("touchstart", function (e) {
         start = null;
-        if (e.touches.length !== 1 || nativeTarget(e.target)) return;
+        if (e.touches.length !== 1 || nativeTarget(e.target) || e.target.closest(".lv__chipstrip,.lv__cards")) return;
         var t = e.touches[0];
         start = { x:t.clientX, y:t.clientY, target:e.target, screen:top(), time:Date.now() };
     }, {passive:true});
