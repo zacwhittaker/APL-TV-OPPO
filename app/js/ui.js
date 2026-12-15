@@ -77,7 +77,7 @@
         var r = this.render(this.items[i], i);
         r.style.position = "absolute"; r.style.left = "0"; r.style.right = "0";
         r.style.top = (this.top + i * this.rowH) + "px";
-        this.rows[i] = r;
+        r._aplList = this; r._aplIndex = i; this.rows[i] = r;
         this.inner.appendChild(r);
         return r;
     };
@@ -241,7 +241,7 @@
     Strip.prototype.grow = function (upTo) {
         for (var i = this.cards.length; i < Math.min(this.items.length, upTo); i++) {
             var c = this.make(this.items[i], i);
-            this.cards.push(c); this.strip.appendChild(c);
+            c._aplList = this; c._aplIndex = i; this.cards.push(c); this.strip.appendChild(c);
         }
     };
     Strip.prototype.cardW = function () {         // measured once: reading it on every press made the screen lay out again
@@ -356,7 +356,7 @@
                 c.style.top = Math.floor(i / this.cols) * this.ch + "px";
                 this.inner.appendChild(c);
                 if (c._art) c._art();
-                this.cards[i] = c;
+                c._aplList = this; c._aplIndex = i; this.cards[i] = c;
                 if (i === this.index && this.active) c.classList.add("is-focused");
             }
             keep[i] = 1;
@@ -373,6 +373,11 @@
         return true;
     };
     Grid.prototype.move = function (dir) {
+        if (window.aplInput) {
+            var to = window.aplInput.grid_move(this.index, this.items.length, this.cols, TV.KEY[dir.toUpperCase()]);
+            if (to < 0) return false;
+            this.focus(to); TV.sound.tick(); return true;
+        }
         var i = this.index, c = this.cols;
         if (dir === "left") { if (i % c === 0) return false; i--; }
         else if (dir === "right") { if (i % c === c - 1 || i + 1 >= this.items.length) return false; i++; }

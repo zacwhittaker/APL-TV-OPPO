@@ -161,6 +161,10 @@
             if (TV.isBack(code)) { zone = "field"; paint(); return true; }
             return false;
         },
+        tap: function (e) {
+            if (field.contains(e.target)) { zone = "field"; paint(); this.ok(); return; }
+            if (TV.tapRows(strips, e, function (i) { zone = i; paint(); })) TV.tapOK(this, e);
+        },
         ok: function () {
             if (zone === "field") { tvKeyboard(); return; }
             var s = strips[zone], it = s.current();

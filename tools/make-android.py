@@ -60,6 +60,32 @@ for base, dirs, files in os.walk(A):
         shutil.copy2(src, dst)
 html = open(os.path.join(A, "index.html"), encoding="utf-8").read()
 html = re.sub(r'\s*<!-- Samsung API[^>]*-->\s*<script src="\$WEBAPIS/webapis/webapis\.js"></script>', "", html)
+# Compile tablet input from source. The small inline module is local, works offline
+# and is available synchronously before boot.js registers the first controls.
+import base64, tempfile
+with tempfile.TemporaryDirectory() as tmp:
+    subprocess.run(["node", os.path.join(ROOT, "tools", "test-tablet.cjs")], check=True)
+    wasm = os.path.join(tmp, "input.wasm")
+    source = os.path.join(AND, "input", "lib.rs")
+    subprocess.run(["rustup", "target", "add", "wasm32-unknown-unknown"], check=True)
+    subprocess.run(["rustc", "--test", source, "-o", os.path.join(tmp, "test-input") + (".exe" if os.name == "nt" else "")], check=True)
+    subprocess.run([os.path.join(tmp, "test-input") + (".exe" if os.name == "nt" else "")], check=True)
+    subprocess.run(["rustc", "--target=wasm32-unknown-unknown", "--crate-type=cdylib",
+                    "-C", "opt-level=z", "-C", "panic=abort", "-C", "strip=symbols",
+                    source, "-o", wasm], check=True)
+    subprocess.run(["node", "-e", """
+        const core = new WebAssembly.Instance(new WebAssembly.Module(require('fs').readFileSync(process.argv[1]))).exports;
+        if(core.gesture(2,1,50)!==0 || core.grid_move(1,10,4,40)!==5 ||
+            core.seek_position(60,10,100,122)!==60 || core.focus_cost(39,0,0,10,-5,20,5,3)!==15) process.exit(1);
+    """, wasm], check=True)
+    with open(wasm, "rb") as data:
+        encoded = base64.b64encode(data.read()).decode("ascii")
+    html = html.replace("</head>", """<script>
+    try {
+        var bytes = Uint8Array.from(atob('%s'), function(c) { return c.charCodeAt(0); });
+        window.aplInput = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
+    } catch (err) { console.warn("Using compatibility controls", err); }
+    </script></head>""" % encoded)
 # Android uses a fixed design width and the window's natural height. Keep TV builds unchanged.
 html = html.replace("width=1920, height=1080,", "width=1920,")
 html = html.replace("</head>", """    <style>

@@ -516,3 +516,12 @@
 .no-gap .pv__subline > .dot { margin-left: calc(14px + 14px); }
 .no-gap .sfav__count, .no-gap .pv__end, .no-gap .osd__liveicons { margin-left: auto !important; }
 /* ---- end of the generated spacing ---- */
+
+/* Touch targets sit above video. Hidden controls must never intercept the next tap. */
+.top:not(.is-hidden) .tabs, .osd.is-on, .osd.has-list .osd__list { pointer-events: auto; }
+.has-video:not(.in-live):not(.in-guide) .top .tabs,
+.osd:not(.is-shown) .osd__bar, .osd:not(.has-list) .osd__list,
+.osd__pop:not(.is-on), .osd__nextcard:not(.is-on) { pointer-events: none; }
+.menu__list, .osd__poplist { overflow-y: auto; touch-action: pan-y; }
+.tab, .btn, .chip, .card, .osd, .alert__btn { touch-action: manipulation; }
+body { -webkit-tap-highlight-color: transparent; }

@@ -203,7 +203,11 @@
                 }
                 return false;
             },
-            ok: function () { if (zone === -1) { if (heroNav) heroNav.ok(); return; } if (strips[zone]) activate(strips[zone].current()); },
+            tap: function (e) {
+            if (TV.tapNav(heroNav, e, function () { zone = -1; })) return;
+            if (TV.tapRows(strips, e, function (i) { zone = i; paint(true); })) TV.tapOK(this, e);
+        },
+        ok: function () { if (zone === -1) { if (heroNav) heroNav.ok(); return; } if (strips[zone]) activate(strips[zone].current()); },
             canHold: function () { return zone >= 0 && !!strips[zone] && !!strips[zone].current(); },
             longOk: function () {
                 var it = strips[zone] && strips[zone].current();

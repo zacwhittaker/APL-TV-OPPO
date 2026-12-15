@@ -1369,6 +1369,40 @@
     }
 
     var screen = {
+        tap: function (e) {
+            var t = e.target, i;
+            if (pop) {
+                var choice = t.closest(".osd__popitem");
+                if (choice) { pop.index = +choice.getAttribute("data-i"); popOk(); }
+                else if (!popEl.contains(t)) closePop();
+                else if (pop.kind === "line" || pop.kind === "sync") popOk();
+                return;
+            }
+            if (root.classList.contains("has-list")) {
+                i = TV.hit(vlist.rows, t);
+                if (i >= 0) { zone = "live"; vlist.focus(i); this.ok(); }
+                else if (!t.closest(".osd__list")) closeList();
+                return;
+            }
+            if (nextEl.classList.contains("is-on") && nextEl.contains(t)) { zone = "next"; this.ok(); return; }
+            if (!root.classList.contains("is-shown")) { show(); return; }
+            i = TV.hit([].slice.call(bar.querySelectorAll(".pv__btn")), t);
+            if (i >= 0) { zone = "icons"; iconIndex = i; this.ok(); return; }
+            if (mode === "vod" && vb) {
+                i = TV.hit(vb.tabs, t);
+                if (i >= 0) { zone = "tabs"; tabIndex = i; this.ok(); return; }
+                if (vb.seek.contains(t)) {
+                    var box = vb.fill.parentNode.getBoundingClientRect(), dur = TV.player.duration();
+                    if (!dur || !box.width || (scrub && scrub.pending)) return;
+                    var pos = window.aplInput ? window.aplInput.seek_position(e.clientX, box.left, box.width, dur) :
+                        TV.clamp((e.clientX - box.left) / box.width, 0, 1) * Math.max(0, dur - 2);
+                    if (pos >= 0) { zone = "track"; scrub = {target:pos}; commitSeek(); }
+                    return;
+                }
+            }
+            zone = mode === "live" ? "live" : "track";
+            TV.tapOK(this, e);
+        },
         key: function (code) {
             if (pop) { popKey(code); return; }
             if (mode === "live") liveKey(code); else vodKey(code);

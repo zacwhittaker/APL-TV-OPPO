@@ -259,6 +259,11 @@
         for (var i = 0; i < this.tiles.length; i++) {
             if (i === this.index) continue;
             var c = box(this.tiles[i]), dx = c.x - a.x, dy = c.y - a.y, primary, cross, ok;
+            if (global.aplInput) {
+                var cost = global.aplInput.focus_cost(KEY[dir.toUpperCase()], a.x, a.y, c.l, c.t, c.r, c.b, this.cross);
+                if (cost < bestScore) { bestScore = cost; best = i; }
+                continue;
+            }
             switch (dir) {
                 case "left":  ok = dx < -4; primary = -dx; cross = gap(a.y, c.t, c.b) * this.cross + Math.abs(dy) * 0.3; break;
                 case "right": ok = dx > 4;  primary = dx;  cross = gap(a.y, c.t, c.b) * this.cross + Math.abs(dy) * 0.3; break;
@@ -290,41 +295,96 @@
     };
     TV.Nav = Nav;
 
-    // Mouse (PC preview): click = focus + OK on a Nav's tile
-    global.addEventListener("click", function (e) {
+    // Route the actual tapped element through the active screen only. A tap on a
+    // nested SVG, poster caption or logo belongs to its containing control.
+    function hit(nodes, target) {
+        if (!nodes) return -1;
+        for (var n = target; n && n !== document; n = n.parentNode) {
+            if (n._aplList && (n._aplList.cards === nodes || n._aplList.rows === nodes) &&
+                    nodes[n._aplIndex] === n) return n._aplIndex;
+            if (Array.isArray(nodes)) {
+                var i = nodes.indexOf(n);
+                if (i >= 0) return i;
+            }
+        }
+        return -1;
+    }
+    TV.hit = hit;
+    TV.tapNav = function (nav, target, before) {
+        var i = nav ? hit(nav.tiles, target.target) : -1;
+        if (i < 0) return false;
+        if (before) before();
+        nav.focus(i);
+        if (target.held && nav.longOk && (!nav.canHold || nav.canHold())) nav.longOk();
+        else nav.ok();
+        return true;
+    };
+    TV.tapRows = function (rows, e, select) {
+        for (var i = 0; i < rows.length; i++) {
+            var s = rows[i], k = s && hit(s.cards, e.target);
+            if (!s || !(k >= 0)) continue;
+            s.focus(k); select(i); return true;
+        }
+        return false;
+    };
+    TV.tapOK = function (s, e) {
+        if (e.held && s.longOk && (!s.canHold || s.canHold())) s.longOk();
+        else okShort(s);
+    };
+    function route(e) {
+        var s = top(), t = e.target;
+        if (!s || !t || !document.body.contains(t)) return;
+        TV.keyAt = Date.now();
+        if (TV.saver && TV.saver.isShown()) { TV.saver.hide(); return; }
+        if (s.tiles) { TV.tapNav(s, e); return; }
+        if (TV.shell && s === TV.shell.screen) {
+            var view = TV.views[TV.shell.current()];
+            if (!view || !t.closest(".view.is-on")) return;
+            if (view.tap) {
+                if (TV.shell.focusOn() !== "view") TV.shell.toView();
+                view.tap(e);
+            } else if (view.touch) view.touch(t);
+        } else if (s.tap) s.tap(e);
+    }
+
+    var start = null, suppress = 0, engine = global.aplInput;
+    function nativeTarget(t) { return t.closest("input,textarea,select,a[href]"); }
+    global.addEventListener("touchstart", function (e) {
+        start = null;
+        if (e.touches.length !== 1 || nativeTarget(e.target)) return;
+        var t = e.touches[0];
+        start = { x:t.clientX, y:t.clientY, target:e.target, screen:top(), time:Date.now() };
+    }, {passive:true});
+    global.addEventListener("touchcancel", function () { start = null; });
+    global.addEventListener("touchend", function (e) {
+        var a = start; start = null;
+        if (!a || !e.changedTouches.length) return;
+        var t = e.changedTouches[0], dx=t.clientX-a.x, dy=t.clientY-a.y;
+        var d = Math.max(Math.abs(dx), Math.abs(dy)), ms = Date.now()-a.time;
+        var g = engine ? engine.gesture(dx,dy,ms) : d < 30 ? (ms >= 600 ? 1 : 0) :
+            (Math.min(6,Math.max(1,Math.round(d/140))) << 8) |
+            (Math.abs(dx)>Math.abs(dy) ? (dx<0?KEY.RIGHT:KEY.LEFT) : (dy<0?KEY.DOWN:KEY.UP));
+        if (g > 1 && a.target.closest(".menu__list,.osd__poplist")) return;
+        if (e.cancelable) e.preventDefault();
+        suppress = Date.now()+450;
         var s = top();
-        if (!s) return;
-        if (!s.tiles) {
-            if (TV.shell && s === TV.shell.screen && TV.shell.current() === "settings") TV.views.settings.touch(e.target);
-            else if (TV.osd && TV.osd.isOpen() && e.target.closest && e.target.closest("#osd") && !e.target.closest(".osd__list")) okShort(s);
+        if (!s || s !== a.screen || !document.body.contains(a.target)) return;
+        if (g <= 1) {
+            // Existing tab and Live TV handlers run on click. Synthesize exactly one.
+            var click = new MouseEvent("click", {bubbles:true,cancelable:true,clientX:t.clientX,clientY:t.clientY});
+            click.held = g === 1;
+            a.target.dispatchEvent(click);
             return;
         }
-        for (var el = e.target; el && el !== document; el = el.parentNode) {
-            var i = s.tiles.indexOf(el);
-            if (i !== -1) { s.focus(i); s.ok(); return; }
-        }
-    }, false);
-    // Swipe translates into the existing virtualized navigation, avoiding huge DOM lists.
-    var start = null, suppress = 0;
-    global.addEventListener("touchstart", function (e) {
-        if (e.touches.length !== 1) { start = null; return; }
-        var t = e.touches[0]; start = { x:t.clientX, y:t.clientY, target:e.target };
-    }, {passive:true});
-    global.addEventListener("touchend", function (e) {
-        if (!start || !e.changedTouches.length) return;
-        var a = start; start = null;
-        var t = e.changedTouches[0], dx=t.clientX-a.x, dy=t.clientY-a.y;
-        if (Math.max(Math.abs(dx),Math.abs(dy)) < 35) return;
-        if (a.target.closest && a.target.closest(".menu__list,input,textarea")) return;
-        var s = top(); if (!s || !s.key) return;
+        if (!s.key) return;
         if (TV.shell && s === TV.shell.screen && TV.shell.focusOn() === "tabs") TV.shell.toView();
-        var horizontal = Math.abs(dx)>Math.abs(dy);
-        var code = horizontal ? (dx<0?KEY.RIGHT:KEY.LEFT) : (dy<0?KEY.DOWN:KEY.UP);
-        var n = Math.min(6,Math.max(1,Math.round(Math.max(Math.abs(dx),Math.abs(dy))/140)));
         TV.keyAt=Date.now();
-        for(var i=0;i<n && top()===s;i++) s.key(code,e);
-        suppress=Date.now()+400;
-        if(e.cancelable)e.preventDefault();
+        for(var i=0;i<(g>>8) && top()===s;i++) s.key(g & 255,e);
     }, {passive:false});
-    global.addEventListener("click",function(e){if(Date.now()<suppress){e.stopImmediatePropagation();e.preventDefault();}},true);
+    global.addEventListener("click",function(e){
+        if (e.isTrusted && Date.now()<suppress && !nativeTarget(e.target)) {
+            e.stopImmediatePropagation(); e.preventDefault(); return;
+        }
+        if (!nativeTarget(e.target)) route(e);
+    },true);
 })(window);

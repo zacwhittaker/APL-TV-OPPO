@@ -152,6 +152,10 @@
                 if (code === K.UP) vl.move(-1); else if (code === K.DOWN) vl.move(1);
                 else if (TV.isBack(code) || code === K.LEFT || code === K.RIGHT) done(null);
             },
+            tap: function (e) {
+                var i = TV.hit(vl.rows, e.target);
+                if (i >= 0) { vl.focus(i); this.ok(); }
+            },
             ok: function () { done(vl.current()); }
         };
         function done(c) {
@@ -165,6 +169,10 @@
     }
 
     var screen = {
+        tap: function (e) {
+            var i = TV.hit(tiles, e.target);
+            if (i >= 0) { focus = i; draw(); TV.tapOK(this, e); }
+        },
         key: function (code) {
             var n = rects().length, cols = 2;
             if (code === K.LEFT && focus % cols === 1) focus--;

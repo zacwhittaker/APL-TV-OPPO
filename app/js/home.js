@@ -327,6 +327,10 @@
             }
             return false;
         },
+        tap: function (e) {
+            if (TV.tapNav(heroNav, e, function () { zone = -1; })) return;
+            if (TV.tapRows(strips, e, function (i) { zone = i; paint(true); })) TV.tapOK(this, e);
+        },
         ok: function () {
             if (!D.sources().length || !D.catalog()) { if (heroNav) heroNav.ok(); return; }
             if (zone === -1) { if (heroNav) heroNav.ok(); return; }

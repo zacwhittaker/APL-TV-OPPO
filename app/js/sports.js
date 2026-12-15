@@ -2067,6 +2067,7 @@
         TV.popNav(ytScreen);
     }
     var ytScreen = {
+        tap: function () { this.ok(); },
         key: function (code) {
             var K = TV.KEY;
             if (TV.isBack(code) || code === K.STOP) { TV.sound.tick(); closeYt(); return; }
@@ -2384,6 +2385,12 @@
         }));
     }
     var sheetScreen = {
+        tap: function (e) {
+            if (TV.tapNav(sheet.nav, e, function () { sheet.zone = "btns"; })) return;
+            var i = sheet.tabNav ? TV.hit(sheet.tabNav.tiles, e.target) : -1;
+            if (i >= 0) { sheet.zone = "tabs"; sheet.tabNav.focus(i); showTab(i); sheet.paint(); return; }
+            if (TV.tapRows([sheet.strip], e, function () { sheet.zone = "body"; sheet.paint(); })) this.ok();
+        },
         key: function (code) {
             var K = TV.KEY, z = sheet.zone, b = sheet.body, hasBtns = sheet.nav.tiles.length > 0, hasTabs = sheet.tabNav.tiles.length > 0;
             if (TV.isBack(code)) { if (z === "body" && hasTabs) { sheet.zone = "tabs"; TV.sound.tick(); sheet.paint(); return; } closeMatch(); return; }
@@ -2854,6 +2861,7 @@
         setup.list.style.transform = "translateY(" + (-y) + "px)";
     }
     var setupScreen = {
+        tap: function (e) { TV.tapNav(setup.nav, e); },
         key: function (code) {
             if (TV.isBack(code)) {
                 // from the list, Back first goes to Continue (Done); pressed again there, it goes back as before
@@ -2974,6 +2982,13 @@
         return "<h2>" + esc(longDay(cal.at)) + "</h2>" + lines.join("");
     }
     var calScreen = {
+        tap: function (e) {
+            var day = e.target.closest(".scal__day");
+            if (!day) return;
+            var k = +day.getAttribute("data-k");
+            var t = new Date(Math.floor(k/10000), Math.floor(k/100)%100-1, k%100).getTime();
+            if (t >= dayStart(-90) && t <= dayStart(366)) { cal.at = t; this.ok(); }
+        },
         key: function (code) {
             var K = TV.KEY;
             if (TV.isBack(code)) { TV.sound.tick(); closeCal(false); return; }
@@ -3028,6 +3043,11 @@
                 return true;
             }
             return false;
+        },
+        tap: function (e) {
+            if (TV.tapNav(chipNav, e, function () { zone = -1; })) return;
+            if (strips[0] && strips[0].isHero && TV.tapNav(strips[0].nav, e, function () { zone = 0; })) return;
+            if (TV.tapRows(strips, e, function (i) { zone = i; paint(true); })) TV.tapOK(this, e);
         },
         ok: function () {
             if (zone === -1) { chipNav.ok(); return; }

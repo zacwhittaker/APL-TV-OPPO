@@ -241,6 +241,14 @@
                 }
                 return true;
             },
+            tap: function (e) {
+                var i = TV.hit(chipEls, e.target), j = TV.hit(grid.cards, e.target);
+                if (i < 0 && j < 0) return;
+                clearTimeout(loadTimer);
+                if (i >= 0) { zone = "chips"; chipIndex = i; grid.setActive(false); }
+                else { zone = "grid"; grid.focus(j); grid.setActive(true); }
+                paintChips(); TV.tapOK(this, e);
+            },
             ok: function () {
                 if (zone === "chips" && chips[chipIndex] && chips[chipIndex].id === "sort") { clearTimeout(loadTimer); chooseSort(); return; }
                 if (zone === "chips" && chips[chipIndex] && chips[chipIndex].id === "genres") { clearTimeout(loadTimer); openGenres(); return; }

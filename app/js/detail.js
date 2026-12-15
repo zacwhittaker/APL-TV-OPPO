@@ -610,6 +610,19 @@
             var s = stripOf(zone);
             if (s && (code === K.LEFT || code === K.RIGHT)) { if (!s.move(code === K.LEFT ? -1 : 1)) TV.sound.edge(); }
         },
+        tap: function (e) {
+            if (TV.tapNav(btnNav, e, function () { zone = "btns"; })) return;
+            var i = TV.hit(seasonEls, e.target);
+            if (i >= 0 && epStrip) {
+                zone = "seasons"; seasonIndex = i;
+                epStrip.items = seasons[seasonKeys[i]] || []; epStrip.index = epStrip.scroll = 0;
+                epStrip.build(); epStrip.focus(0, true); paint(); enrichSeason(); return;
+            }
+            var rows = [epStrip, castStrip].concat(extras.map(function (x) { return x.strip; }));
+            if (TV.tapRows(rows, e, function (k) {
+                zone = k === 0 ? "eps" : k === 1 ? "cast" : extras[k-2].id; paint();
+            })) TV.tapOK(this, e);
+        },
         ok: function () {
             if (zone === "btns") { btnNav.ok(); return; }
             if (zone === "seasons") { if (zones.indexOf("eps") >= 0) { zone = "eps"; paint(); } return; }

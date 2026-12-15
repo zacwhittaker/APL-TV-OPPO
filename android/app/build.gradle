@@ -16,7 +16,7 @@ android {
         applicationId "com.knikt.apltv.oppo"
         // CI signs test APKs with disposable keys. Preserve the original tablet install and data.
         if (System.getenv("GITHUB_ACTIONS") == "true" && !project.hasProperty("aplKeystore")) {
-            applicationIdSuffix ".adaptive"
+            applicationIdSuffix ".touch"
         }
         minSdk 21
         targetSdk 35

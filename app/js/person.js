@@ -112,6 +112,10 @@
             if (code === K.UP) { if (zone > 0) { zone--; TV.sound.tick(); paint(); } else TV.sound.edge(); return; }
             if (code === K.DOWN) { if (zone < strips.length - 1) { zone++; TV.sound.tick(); paint(); } else TV.sound.edge(); }
         },
+        tap: function (e) {
+            
+            if (TV.tapRows(strips, e, function (i) { zone = i; paint(); })) TV.tapOK(this, e);
+        },
         ok: function () {
             var s = strips[zone], it = s && s.current();
             if (!it) return;

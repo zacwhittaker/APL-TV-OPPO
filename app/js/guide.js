@@ -78,7 +78,7 @@
             chEl.appendChild(el("div", "grow__num", String(ch.num)));
             chEl.appendChild(logo);
             chEl.appendChild(el("div", "grow__name", esc(ch.name)));
-            r.appendChild(chEl);
+            chEl._aplChannel = i; r.appendChild(chEl);
             var pr = el("div", "grow__progs");
             cells[i] = [];
             // the provider keeps this channel: its past programmes say so (a small replay mark), from how far back
@@ -218,6 +218,19 @@
                 }
             }
             return false;
+        },
+        tap: function (e) {
+            if (catBtn && catBtn.contains(e.target)) { zone = "cat"; this.ok(); return; }
+            var channel = e.target.closest(".grow__ch");
+            if (channel && channel._aplChannel !== undefined) {
+                row = channel._aplChannel; zone = "grid"; focusTime = Date.now();
+                if (e.held) this.longOk(); else TV.live.play(chans[row], chans);
+                return;
+            }
+            for (var k in cells) {
+                var i = TV.hit(cells[k], e.target);
+                if (i >= 0) { row = +k; zone = "grid"; focusTime = cells[k][i]._p[0]; markFocus(); TV.tapOK(this, e); return; }
+            }
         },
         ok: function () {
             if (zone === "cat") { pickCategory(); return; }
